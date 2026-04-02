@@ -1,0 +1,12 @@
+# Cloud Functions & HTTP
+functions-framework>=3.5.0
+flask>=3.0.0
+
+# GCP
+google-cloud-storage>=2.14.0
+google-cloud-aiplatform>=1.42.0
+google-api-python-client>=2.111.0
+google-auth>=2.25.0
+
+# HTTP client for Telegram
+requests>=2.31.0
