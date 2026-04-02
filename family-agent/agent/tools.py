@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Tool name exposed to Gemini (must match FunctionDeclaration name)
 CALENDAR_TOOL_NAME = "Calendar"
+CALENDAR_SEARCH_TOOL_NAME = "CalendarSearch"
 
 _SCOPES = ("https://www.googleapis.com/auth/calendar",)
 
@@ -52,6 +53,42 @@ def build_calendar_tool_declaration():
                 },
             },
             "required": ["event_title", "start_time", "end_time", "location"],
+        },
+    )
+
+
+def build_calendar_search_tool_declaration():
+    """Vertex AI ``FunctionDeclaration`` for searching upcoming calendar events."""
+    from vertexai.generative_models import FunctionDeclaration
+
+    return FunctionDeclaration(
+        name=CALENDAR_SEARCH_TOOL_NAME,
+        description=(
+            "Search for events on the shared family Google Calendar. "
+            "Use when the user asks when something is, what's coming up, or to look up an event. "
+            "Provide a short query like 'Turkey' and a time window."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Keyword(s) to search for in events, e.g. 'Turkey trip'.",
+                },
+                "time_min": {
+                    "type": "string",
+                    "description": "Start of search window in ISO 8601 with offset or Z.",
+                },
+                "time_max": {
+                    "type": "string",
+                    "description": "End of search window in ISO 8601 with offset or Z.",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "Maximum number of events to return (1-10).",
+                },
+            },
+            "required": ["query", "time_min", "time_max"],
         },
     )
 
@@ -138,3 +175,61 @@ def execute_calendar_tool(arguments: Any) -> Dict[str, Any]:
         "html_link": html_link,
         "message": "Event created successfully.",
     }
+
+
+def execute_calendar_search_tool(arguments: Any) -> Dict[str, Any]:
+    """Search events using Calendar API events.list with `q` and time window."""
+    args = _args_to_dict(arguments)
+    query = str(args.get("query", "")).strip()
+    time_min = str(args.get("time_min", "")).strip()
+    time_max = str(args.get("time_max", "")).strip()
+
+    try:
+        max_results = int(args.get("max_results", 5))
+    except (TypeError, ValueError):
+        max_results = 5
+    max_results = max(1, min(10, max_results))
+
+    missing = [k for k in ("query", "time_min", "time_max") if not str(args.get(k, "")).strip()]
+    if missing:
+        return {"success": False, "error": f"Missing required fields: {', '.join(missing)}"}
+
+    try:
+        service = _get_calendar_service()
+        resp = (
+            service.events()
+            .list(
+                calendarId=GOOGLE_CALENDAR_ID,
+                q=query,
+                timeMin=time_min,
+                timeMax=time_max,
+                singleEvents=True,
+                orderBy="startTime",
+                maxResults=max_results,
+            )
+            .execute()
+        )
+    except HttpError as e:
+        logger.exception("Calendar search HttpError: %s", e)
+        return {"success": False, "error": f"Calendar API error: {e.resp.status if e.resp else '?'} {e}"}
+    except Exception as e:
+        logger.exception("Unexpected error searching calendar: %s", e)
+        return {"success": False, "error": str(e)}
+
+    items = resp.get("items", []) or []
+    simplified = []
+    for it in items:
+        start = (it.get("start") or {}).get("dateTime") or (it.get("start") or {}).get("date")
+        end = (it.get("end") or {}).get("dateTime") or (it.get("end") or {}).get("date")
+        simplified.append(
+            {
+                "id": it.get("id", ""),
+                "summary": it.get("summary", ""),
+                "start": start,
+                "end": end,
+                "location": it.get("location", ""),
+                "html_link": it.get("htmlLink", ""),
+            }
+        )
+
+    return {"success": True, "events": simplified, "count": len(simplified)}

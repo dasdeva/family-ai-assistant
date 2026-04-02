@@ -17,8 +17,11 @@ from vertexai.generative_models import (
 
 from agent.tools import (
     CALENDAR_TOOL_NAME,
+    CALENDAR_SEARCH_TOOL_NAME,
     build_calendar_tool_declaration,
+    build_calendar_search_tool_declaration,
     execute_calendar_tool,
+    execute_calendar_search_tool,
 )
 from config import GCP_PROJECT, GEMINI_MODEL_ID, VERTEX_LOCATION
 
@@ -61,6 +64,8 @@ def _function_call_parts(parts: List[Part]) -> List[Part]:
         args = fc.args
         if name == CALENDAR_TOOL_NAME:
             payload = execute_calendar_tool(args)
+        elif name == CALENDAR_SEARCH_TOOL_NAME:
+            payload = execute_calendar_search_tool(args)
         else:
             logger.warning("Unknown tool requested: %s", name)
             payload = {"success": False, "error": f"Unknown tool: {name}"}
@@ -75,14 +80,17 @@ def run_family_agent(user_message: str, gcs_context: str) -> str:
     """
     _init_vertex()
 
-    fd: FunctionDeclaration = build_calendar_tool_declaration()
-    calendar_tool = Tool(function_declarations=[fd])
+    create_fd: FunctionDeclaration = build_calendar_tool_declaration()
+    search_fd: FunctionDeclaration = build_calendar_search_tool_declaration()
+    calendar_tool = Tool(function_declarations=[create_fd, search_fd])
 
     system_instruction = (
         "You are a private family assistant. Answer using the reference documents below "
         "when they apply. For scheduling requests, call the Calendar tool with accurate "
         "ISO 8601 start_time and end_time (include timezone offset for "
-        "America/Los_Angeles when appropriate). Keep replies concise and helpful.\n\n"
+        "America/Los_Angeles when appropriate). "
+        "For questions about when an event is (for example trips or appointments), "
+        "use CalendarSearch over an appropriate time window.\n\n"
         "--- Reference documents ---\n"
         f"{gcs_context}"
     )
