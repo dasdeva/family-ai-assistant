@@ -93,27 +93,55 @@ Grant the Cloud Functions runtime service account read access to the bucket:
   - On the runtime service account, grant role "Vertex AI User" (aiplatform.user).
 
 
-6. Deploy and wire Telegram
----------------------------
+6. Deploy and wire Telegram (using a .env file)
+-----------------------------------------------
 
-From the family-agent directory:
+Put a file named `.env` in the project root (same folder as `help.txt`, i.e. next to
+`family-agent/`, not inside `family-agent/`). The repo’s `.gitignore` ignores `.env` so
+it is not committed to Git — keep your real token only there.
+
+Required variables for deploy (same names `deploy.sh` reads):
+
+  PROJECT_ID=your-gcp-project-id
+  TELEGRAM_BOT_TOKEN=paste-from-BotFather
+  ALLOWED_TELEGRAM_USER_IDS=123456789
+  GCS_CONTEXT_BUCKET=family-context-bucket-YOURNAME
+
+Optional (defaults exist if omitted):
+
+  GOOGLE_CALENDAR_ID=primary
+  VERTEX_LOCATION=us-central1
+  REGION=us-central1
+  GEMINI_MODEL_ID=gemini-2.5-flash
+
+Use one variable per line. Do not add spaces around `=`. If a value has spaces, wrap it
+in single quotes. Lines starting with `#` are comments.
+
+Example `.env` (replace with your values):
+
+  PROJECT_ID=my-family-project
+  TELEGRAM_BOT_TOKEN=123456:ABC-DEF...
+  ALLOWED_TELEGRAM_USER_IDS=123456789
+  GCS_CONTEXT_BUCKET=family-context-bucket-myname
+  GOOGLE_CALENDAR_ID=primary
+
+Deploy: `deploy.sh` automatically loads `../.env` when you run it from `family-agent/`.
 
   cd path/to/family_ai_assistant/family-agent
-
-  export PROJECT_ID=your-project-id
-  export TELEGRAM_BOT_TOKEN='paste-from-BotFather'
-  export ALLOWED_TELEGRAM_USER_IDS='your-telegram-user-id'
-  export GCS_CONTEXT_BUCKET='family-context-bucket-YOURNAME'
-
   ./deploy.sh
 
-Get the HTTPS function URL:
+If you prefer not to use `.env`, export the same variables in your shell before
+`./deploy.sh` instead.
+
+Get the HTTPS function URL (use your REGION if you changed it from us-central1):
 
   gcloud functions describe family-agent --gen2 --region=us-central1 --format='value(serviceConfig.uri)'
 
 Set the Telegram webhook (replace TOKEN and URL):
 
   curl "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook?url=<HTTPS_FUNCTION_URL>"
+
+You can copy TOKEN from your `.env` or from BotFather.
 
 Verify webhook:
 
@@ -125,7 +153,11 @@ Verify webhook:
 
   - In Telegram, open your bot and send a message (e.g. "Hello").
   - If there is no reply, check Cloud Functions → Logs in the console.
-  - Confirm allowlist IDs, GCP_PROJECT, bucket name, and IAM roles.
+  - Confirm allowlist IDs, bucket name, and IAM roles. The deployed function gets
+    GCP_PROJECT from deploy (it is set to `PROJECT_ID` in the cloud env); your local
+    `.env` does not need a separate `GCP_PROJECT` for deploy.
+  - The `.env` file is only for your machine; it is not uploaded to GitHub or read by
+    the Cloud Function at runtime (only the values passed into `--set-env-vars` apply).
 
 
 8. Common first-run issues
@@ -133,6 +165,10 @@ Verify webhook:
 
   Symptom: 403 from the app
     Cause: ALLOWED_TELEGRAM_USER_IDS missing/wrong — must be your numeric Id from userinfobot.
+
+  Symptom: deploy.sh says missing PROJECT_ID / TELEGRAM_BOT_TOKEN / ALLOWED_TELEGRAM_USER_IDS
+    Cause: `.env` missing, wrong path (must be repo root), typo in variable name, or file not
+    saved. Run with `bash -x ./deploy.sh` to debug or `set -a; source ../.env; set +a` manually.
 
   Symptom: No reply; errors in logs about Vertex
     Cause: Vertex AI User role missing, or APIs not enabled.
@@ -143,4 +179,5 @@ Verify webhook:
   Symptom: Weak or empty answers
     Cause: Wrong or empty bucket, or service account cannot read bucket objects.
 
-  Secrets: Prefer Secret Manager for TELEGRAM_BOT_TOKEN in production instead of plain env vars.
+  Secrets: Prefer Secret Manager for TELEGRAM_BOT_TOKEN in production instead of plain
+    env vars on the Cloud Function. Never commit `.env` or paste tokens into GitHub.

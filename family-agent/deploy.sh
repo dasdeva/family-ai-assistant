@@ -1,18 +1,30 @@
 #!/usr/bin/env bash
 # Deploy Family AI Agent to Cloud Functions (2nd gen).
-# Usage: export PROJECT_ID=... TELEGRAM_BOT_TOKEN=... ALLOWED_TELEGRAM_USER_IDS=... && ./deploy.sh
+# Usage: put secrets in ../.env (repo root), then ./deploy.sh — or export vars manually.
 set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${ROOT_DIR}/.." && pwd)"
+ENV_FILE="${REPO_ROOT}/.env"
+if [[ -f "${ENV_FILE}" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+  set +a
+fi
 
 PROJECT_ID="${PROJECT_ID:-}"
 REGION="${REGION:-us-central1}"
 FUNCTION_NAME="${FUNCTION_NAME:-family-agent}"
 RUNTIME="${RUNTIME:-python311}"
+# Cloud Function memory (Gen2). Examples: 512Mi, 1Gi, 2Gi
+MEMORY="${MEMORY:-1Gi}"
 # Comma-separated Telegram user IDs (numeric)
 ALLOWED_TELEGRAM_USER_IDS="${ALLOWED_TELEGRAM_USER_IDS:-}"
 GCS_CONTEXT_BUCKET="${GCS_CONTEXT_BUCKET:-family-context-bucket}"
 GOOGLE_CALENDAR_ID="${GOOGLE_CALENDAR_ID:-primary}"
 VERTEX_LOCATION="${VERTEX_LOCATION:-us-central1}"
-GEMINI_MODEL_ID="${GEMINI_MODEL_ID:-gemini-1.5-flash-002}"
+GEMINI_MODEL_ID="${GEMINI_MODEL_ID:-gemini-2.5-flash}"
 TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}"
 
 if [[ -z "${PROJECT_ID}" ]]; then
@@ -28,7 +40,6 @@ if [[ -z "${ALLOWED_TELEGRAM_USER_IDS}" ]]; then
   exit 1
 fi
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${ROOT_DIR}"
 
 gcloud config set project "${PROJECT_ID}"
@@ -41,6 +52,7 @@ gcloud functions deploy "${FUNCTION_NAME}" \
   --entry-point=telegram_webhook \
   --trigger-http \
   --allow-unauthenticated \
+  --memory="${MEMORY}" \
   --set-env-vars="GCP_PROJECT=${PROJECT_ID},VERTEX_LOCATION=${VERTEX_LOCATION},GCS_CONTEXT_BUCKET=${GCS_CONTEXT_BUCKET},GOOGLE_CALENDAR_ID=${GOOGLE_CALENDAR_ID},GEMINI_MODEL_ID=${GEMINI_MODEL_ID},TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN},ALLOWED_TELEGRAM_USER_IDS=${ALLOWED_TELEGRAM_USER_IDS}"
 
 echo "Deployed. Set Telegram webhook to the function URL (see gcloud functions describe ${FUNCTION_NAME})."

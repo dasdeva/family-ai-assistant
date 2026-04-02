@@ -40,4 +40,6 @@ ALLOWED_TELEGRAM_USER_IDS: FrozenSet[int] = _parse_allowed_users()
 CALENDAR_TIMEZONE: str = "America/Los_Angeles"
 
 # Gemini model on Vertex AI
-GEMINI_MODEL_ID: str = os.environ.get("GEMINI_MODEL_ID", "gemini-1.5-flash-002")
+#
+# Note: Gemini 1.5 model IDs were retired/legacy; prefer Gemini 2.x IDs.
+GEMINI_MODEL_ID: str = os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash")
