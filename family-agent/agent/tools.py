@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 from typing import Any, Dict
 
+from dateutil import parser as date_parser
 from google.auth import default as google_auth_default
 from google.auth.exceptions import DefaultCredentialsError
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 from config import CALENDAR_TIMEZONE, GOOGLE_CALENDAR_ID
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +21,22 @@ CALENDAR_TOOL_NAME = "Calendar"
 CALENDAR_SEARCH_TOOL_NAME = "CalendarSearch"
 
 _SCOPES = ("https://www.googleapis.com/auth/calendar",)
+_TZ = ZoneInfo(CALENDAR_TIMEZONE)
+
+
+def _to_rfc3339(value: str) -> str:
+    """
+    Normalize a user/model-provided datetime string into RFC3339.
+
+    Accepts ISO 8601, or common date strings. If tzinfo is missing, assumes
+    America/Los_Angeles (CALENDAR_TIMEZONE).
+    """
+    if not value:
+        return value
+    dt = date_parser.parse(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=_TZ)
+    return dt.isoformat()
 
 
 def build_calendar_tool_declaration():
@@ -126,8 +144,8 @@ def execute_calendar_tool(arguments: Any) -> Dict[str, Any]:
     """
     args = _args_to_dict(arguments)
     title = str(args.get("event_title", "")).strip()
-    start_time = str(args.get("start_time", "")).strip()
-    end_time = str(args.get("end_time", "")).strip()
+    start_time_raw = str(args.get("start_time", "")).strip()
+    end_time_raw = str(args.get("end_time", "")).strip()
     location = str(args.get("location", "")).strip()
 
     missing = [k for k in ("event_title", "start_time", "end_time") if not str(args.get(k, "")).strip()]
@@ -136,6 +154,12 @@ def execute_calendar_tool(arguments: Any) -> Dict[str, Any]:
             "success": False,
             "error": f"Missing required fields: {', '.join(missing)}",
         }
+
+    try:
+        start_time = _to_rfc3339(start_time_raw)
+        end_time = _to_rfc3339(end_time_raw)
+    except Exception as e:
+        return {"success": False, "error": f"Invalid datetime format: {e}"}
 
     body: Dict[str, Any] = {
         "summary": title,
@@ -186,8 +210,8 @@ def execute_calendar_search_tool(arguments: Any) -> Dict[str, Any]:
     """Search events using Calendar API events.list with `q` and time window."""
     args = _args_to_dict(arguments)
     query = str(args.get("query", "")).strip()
-    time_min = str(args.get("time_min", "")).strip()
-    time_max = str(args.get("time_max", "")).strip()
+    time_min_raw = str(args.get("time_min", "")).strip()
+    time_max_raw = str(args.get("time_max", "")).strip()
 
     try:
         max_results = int(args.get("max_results", 5))
@@ -198,6 +222,12 @@ def execute_calendar_search_tool(arguments: Any) -> Dict[str, Any]:
     missing = [k for k in ("time_min", "time_max") if not str(args.get(k, "")).strip()]
     if missing:
         return {"success": False, "error": f"Missing required fields: {', '.join(missing)}"}
+
+    try:
+        time_min = _to_rfc3339(time_min_raw)
+        time_max = _to_rfc3339(time_max_raw)
+    except Exception as e:
+        return {"success": False, "error": f"Invalid datetime format: {e}"}
 
     try:
         service = _get_calendar_service()

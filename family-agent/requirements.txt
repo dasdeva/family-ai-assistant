@@ -10,3 +10,6 @@ google-auth>=2.25.0
 
 # HTTP client for Telegram
 requests>=2.31.0
+
+# Datetime parsing/normalization (for Calendar tool robustness)
+python-dateutil>=2.9.0
