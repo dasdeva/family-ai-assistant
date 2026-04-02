@@ -73,7 +73,7 @@ def _function_call_parts(parts: List[Part]) -> Tuple[List[Part], List[Tuple[str,
         if isinstance(payload, dict):
             executed.append((name, payload))
         out.append(Part.from_function_response(name=name, response=payload))
-    return out
+    return out, executed
 
 
 def run_family_agent(user_message: str, gcs_context: str) -> str:

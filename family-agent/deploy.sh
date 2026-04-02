@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy Family AI Agent to Cloud Functions (2nd gen).
-# Usage: put secrets in ../.env (repo root), then ./deploy.sh — or export vars manually.
+# Usage: copy ../.env.example -> ../.env, fill values, then ./deploy.sh.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
