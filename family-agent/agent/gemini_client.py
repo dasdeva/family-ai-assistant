@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, List
+from typing import Any, Dict, List, Tuple
 
 import vertexai
 from vertexai.generative_models import (
@@ -53,9 +53,10 @@ def _extract_text_from_response(response: Any) -> str:
     return "".join(texts).strip() or "Done."
 
 
-def _function_call_parts(parts: List[Part]) -> List[Part]:
-    """Build function response parts for each function_call in ``parts``."""
+def _function_call_parts(parts: List[Part]) -> Tuple[List[Part], List[Tuple[str, Dict[str, Any]]]]:
+    """Build function response parts and return executed tool payloads."""
     out: List[Part] = []
+    executed: List[Tuple[str, Dict[str, Any]]] = []
     for part in parts:
         fc = part.function_call
         if not fc:
@@ -69,6 +70,8 @@ def _function_call_parts(parts: List[Part]) -> List[Part]:
         else:
             logger.warning("Unknown tool requested: %s", name)
             payload = {"success": False, "error": f"Unknown tool: {name}"}
+        if isinstance(payload, dict):
+            executed.append((name, payload))
         out.append(Part.from_function_response(name=name, response=payload))
     return out
 
@@ -90,7 +93,9 @@ def run_family_agent(user_message: str, gcs_context: str) -> str:
         "ISO 8601 start_time and end_time (include timezone offset for "
         "America/Los_Angeles when appropriate). "
         "For questions about when an event is (for example trips or appointments), "
-        "use CalendarSearch over an appropriate time window.\n\n"
+        "use CalendarSearch over an appropriate time window. "
+        "For listing events on a day/week/month, use CalendarSearch with ONLY a time window "
+        "(no query) to list everything.\n\n"
         "--- Reference documents ---\n"
         f"{gcs_context}"
     )
@@ -103,6 +108,7 @@ def run_family_agent(user_message: str, gcs_context: str) -> str:
     )
 
     chat = model.start_chat()
+    executed_tools: List[Tuple[str, Dict[str, Any]]] = []
 
     try:
         response = chat.send_message(user_message)
@@ -120,10 +126,22 @@ def run_family_agent(user_message: str, gcs_context: str) -> str:
         call_parts = [p for p in model_parts if p.function_call]
 
         if not call_parts:
-            return _extract_text_from_response(response)
+            text = _extract_text_from_response(response)
+            # If we created an event, append an event link for verification.
+            for name, payload in reversed(executed_tools):
+                if name == CALENDAR_TOOL_NAME and payload.get("success") and payload.get("html_link"):
+                    link = str(payload.get("html_link"))
+                    cal_id = str(payload.get("calendar_id", ""))
+                    if link and link not in text:
+                        suffix = f"\n\nEvent link: {link}"
+                        if cal_id:
+                            suffix += f"\nCalendar: {cal_id}"
+                        return f"{text}{suffix}"
+            return text
 
         try:
-            fr_parts = _function_call_parts(model_parts)
+            fr_parts, just_executed = _function_call_parts(model_parts)
+            executed_tools.extend(just_executed)
             if not fr_parts:
                 return _extract_text_from_response(response)
             response = chat.send_message(fr_parts)

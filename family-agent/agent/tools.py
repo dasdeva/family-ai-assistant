@@ -64,16 +64,17 @@ def build_calendar_search_tool_declaration():
     return FunctionDeclaration(
         name=CALENDAR_SEARCH_TOOL_NAME,
         description=(
-            "Search for events on the shared family Google Calendar. "
-            "Use when the user asks when something is, what's coming up, or to look up an event. "
-            "Provide a short query like 'Turkey' and a time window."
+            "Search and/or list events on the shared family Google Calendar. "
+            "Use when the user asks when something is, what's coming up, to list events for a day/month, "
+            "or to look up an event. Always provide a time window. "
+            "If listing all events in a window, omit the query (or pass empty string)."
         ),
         parameters={
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Keyword(s) to search for in events, e.g. 'Turkey trip'.",
+                    "description": "Optional keywords to search for in events, e.g. 'Turkey trip'. Leave empty to list all.",
                 },
                 "time_min": {
                     "type": "string",
@@ -88,7 +89,7 @@ def build_calendar_search_tool_declaration():
                     "description": "Maximum number of events to return (1-10).",
                 },
             },
-            "required": ["query", "time_min", "time_max"],
+            "required": ["time_min", "time_max"],
         },
     )
 
@@ -171,8 +172,12 @@ def execute_calendar_tool(arguments: Any) -> Dict[str, Any]:
     html_link = created.get("htmlLink", "")
     return {
         "success": True,
+        "calendar_id": GOOGLE_CALENDAR_ID,
         "event_id": event_id,
         "html_link": html_link,
+        "summary": created.get("summary", title),
+        "start": (created.get("start") or {}).get("dateTime") or (created.get("start") or {}).get("date"),
+        "end": (created.get("end") or {}).get("dateTime") or (created.get("end") or {}).get("date"),
         "message": "Event created successfully.",
     }
 
@@ -190,22 +195,26 @@ def execute_calendar_search_tool(arguments: Any) -> Dict[str, Any]:
         max_results = 5
     max_results = max(1, min(10, max_results))
 
-    missing = [k for k in ("query", "time_min", "time_max") if not str(args.get(k, "")).strip()]
+    missing = [k for k in ("time_min", "time_max") if not str(args.get(k, "")).strip()]
     if missing:
         return {"success": False, "error": f"Missing required fields: {', '.join(missing)}"}
 
     try:
         service = _get_calendar_service()
+        list_kwargs: Dict[str, Any] = {
+            "calendarId": GOOGLE_CALENDAR_ID,
+            "timeMin": time_min,
+            "timeMax": time_max,
+            "singleEvents": True,
+            "orderBy": "startTime",
+            "maxResults": max_results,
+        }
+        if query:
+            list_kwargs["q"] = query
         resp = (
             service.events()
             .list(
-                calendarId=GOOGLE_CALENDAR_ID,
-                q=query,
-                timeMin=time_min,
-                timeMax=time_max,
-                singleEvents=True,
-                orderBy="startTime",
-                maxResults=max_results,
+                **list_kwargs,
             )
             .execute()
         )
